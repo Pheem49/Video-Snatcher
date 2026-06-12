@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Video Snatcher</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <header class="toolbar">
+      <div>
+        <h1>Video Snatcher</h1>
+        <p id="pageTitle">Current tab</p>
+      </div>
+      <button id="refreshButton" class="icon-button" title="Refresh" type="button">↻</button>
+    </header>
+
+    <main>
+      <section id="companionPanel" class="companion-panel" hidden>
+        <div>
+          <strong id="companionTitle">Companion app required</strong>
+          <span id="companionText">Install the companion app to convert HLS/DASH streams to MP4.</span>
+        </div>
+        <button id="companionCheckButton" type="button">Check</button>
+      </section>
+
+      <section id="emptyState" class="empty-state">
+        <strong>No media detected yet</strong>
+        <span>Play a video or audio file on this tab, then open this popup again.</span>
+      </section>
+
+      <ul id="mediaList" class="media-list"></ul>
+    </main>
+
+    <footer>
+      <div class="footer-actions">
+        <button id="viewModeButton" type="button">All</button>
+        <button id="clearButton" type="button">Clear</button>
+      </div>
+      <span id="statusText" role="status"></span>
+    </footer>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Video Snatcher">
+  <rect width="128" height="128" rx="24" fill="#2563eb"/>
+  <path fill="#ffffff" d="M34 33c0-5 4-9 9-9h42c5 0 9 4 9 9v27c0 5-4 9-9 9H43c-5 0-9-4-9-9V33zm23 8v12l13-6-13-6z"/>
+  <path fill="#dbeafe" d="M58 74h12v17l8-8 8 8-22 22-22-22 8-8 8 8V74z"/>
+</svg>
