@@ -36,6 +36,14 @@ A small Chromium Manifest V3 browser extension that detects media requests on th
 11. FFmpeg progress events are streamed back to the popup as percent, speed, and a Stop button.
 12. When FFmpeg finishes, Chrome opens a Save As dialog so the user chooses where to save the `.mp4`.
 13. Active FFmpeg jobs are kept in extension storage so reopening the popup restores the running progress row.
+14. Users can drag and drop a video URL directly into the popup for immediate analysis and download.
+
+## Quick Start
+
+- [ ] Install FFmpeg
+- [ ] Load Extension (Unpacked)
+- [ ] Run Native Host installation script
+- [ ] Verify status in Popup
 
 ## Install locally
 

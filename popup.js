@@ -31,7 +31,58 @@ refreshButton.addEventListener("click", () => loadMedia(true));
 clearButton.addEventListener("click", clearMedia);
 viewModeButton.addEventListener("click", toggleViewMode);
 companionCheckButton.addEventListener("click", checkCompanion);
+
+// URL Input support
+const urlInput = document.querySelector("#urlInput");
+const analyzeButton = document.querySelector("#analyzeButton");
+
+async function analyzeInputUrl() {
+  const url = urlInput.value.trim();
+  if (url && url.startsWith("http")) {
+    setStatus("Analyzing URL...");
+    try {
+      await chrome.runtime.sendMessage({
+        type: "ANALYZE_URL",
+        url: url,
+        tabId: currentTab?.id
+      });
+      await loadMedia(false);
+      urlInput.value = "";
+    } catch (err) {
+      setStatus("Error analyzing URL");
+    }
+  }
+}
+
+analyzeButton.addEventListener("click", analyzeInputUrl);
+urlInput.addEventListener("keypress", (e) => {
+  if (e.key === "Enter") analyzeInputUrl();
+});
+
 chrome.runtime.onMessage.addListener(handleRuntimeMessage);
+
+// Drag & Drop support
+document.addEventListener("dragover", (e) => {
+  e.preventDefault();
+});
+
+document.addEventListener("drop", async (e) => {
+  e.preventDefault();
+  const data = e.dataTransfer.getData("text/plain");
+  if (data && data.startsWith("http")) {
+    setStatus("Analyzing dropped URL...");
+    try {
+      await chrome.runtime.sendMessage({
+        type: "ANALYZE_URL",
+        url: data,
+        tabId: currentTab?.id
+      });
+      await loadMedia(false); // Refresh list without re-scanning the page
+    } catch (err) {
+      setStatus("Error analyzing URL");
+    }
+  }
+});
 
 async function init() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });

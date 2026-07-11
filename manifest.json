@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Video Snatcher",
   "description": "Detects video/media requests on the current tab and offers quick downloads.",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "permissions": [
     "activeTab",
     "contextMenus",

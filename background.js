@@ -285,6 +285,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     getTransmuxJobs(sendResponse);
     return true;
   }
+
+  if (message?.type === "ANALYZE_URL") {
+    const { url, tabId } = message;
+    if (url && typeof tabId === "number") {
+      saveMedia(tabId, {
+        url,
+        source: "drag & drop",
+        isPrimary: true
+      });
+      sendResponse({ ok: true });
+    } else {
+      sendResponse({ ok: false, error: "Invalid URL or Tab ID" });
+    }
+    return true;
+  }
 });
 
 async function enrichItemsWithCapturedThumbnail(tab, items) {
