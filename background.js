@@ -288,11 +288,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message?.type === "ANALYZE_URL") {
     const { url, tabId } = message;
-    if (url && typeof tabId === "number") {
+    if (url && typeof tabId === "number" && isHttpUrl(url)) {
       saveMedia(tabId, {
         url,
-        source: "drag & drop",
-        isPrimary: true
+        source: "drag & drop"
       });
       sendResponse({ ok: true });
     } else {
@@ -445,6 +444,7 @@ function saveMedia(tabId, item) {
       mediaByTab[key] = items.slice(0, MAX_ITEMS_PER_TAB);
       chrome.storage.local.set({ mediaByTab }, () => {
         maybeAnalyzePlaylist(tabId, normalized);
+        updateBadgeForTab(tabId);
         chrome.runtime.sendMessage({
           type: "MEDIA_UPDATED",
           tabId
@@ -465,7 +465,26 @@ function getMediaForTab(tabId, sendResponse) {
 function clearMediaForTab(tabId, sendResponse) {
   chrome.storage.local.get({ mediaByTab: {} }, ({ mediaByTab }) => {
     mediaByTab[String(tabId)] = [];
-    chrome.storage.local.set({ mediaByTab }, () => sendResponse({ ok: true }));
+    chrome.storage.local.set({ mediaByTab }, () => {
+      updateBadgeForTab(tabId);
+      sendResponse({ ok: true });
+    });
+  });
+}
+
+function updateBadgeForTab(tabId) {
+  if (!chrome.action?.setBadgeText) return;
+
+  chrome.storage.local.get({ mediaByTab: {}, hiddenMediaByTab: {} }, ({ mediaByTab, hiddenMediaByTab }) => {
+    const key = String(tabId);
+    const items = mediaByTab[key] || [];
+    const hidden = new Set(hiddenMediaByTab[key] || []);
+    const visibleCount = items.filter((item) => !hidden.has(item.id || item.url)).length;
+
+    chrome.action.setBadgeText({ tabId, text: visibleCount > 0 ? String(visibleCount) : "" });
+    if (visibleCount > 0) {
+      chrome.action.setBadgeBackgroundColor({ tabId, color: "#2bba95" });
+    }
   });
 }
 
@@ -480,6 +499,7 @@ function clearMediaForActiveSelection(tabId, pageSignature) {
 
     mediaByTab[key] = keptItems;
     chrome.storage.local.set({ mediaByTab }, () => {
+      updateBadgeForTab(tabId);
       chrome.runtime.sendMessage({
         type: "MEDIA_UPDATED",
         tabId
@@ -493,7 +513,7 @@ function clearMediaForActiveSelection(tabId, pageSignature) {
 function clearStoredMediaForTab(tabId) {
   chrome.storage.local.get({ mediaByTab: {} }, ({ mediaByTab }) => {
     delete mediaByTab[String(tabId)];
-    chrome.storage.local.set({ mediaByTab });
+    chrome.storage.local.set({ mediaByTab }, () => updateBadgeForTab(tabId));
   });
 }
 
@@ -1002,7 +1022,13 @@ function filenameFromUrl(url) {
 }
 
 function sanitizeDownloadPath(filename) {
-  return filename.replace(/[\\/:*?"<>|]+/g, "_").slice(0, 180) || `media-${Date.now()}`;
+  const cleaned = filename.replace(/[\\/:*?"<>|]+/g, "_");
+  const extensionMatch = cleaned.match(/\.([a-z0-9]+)$/i);
+  const extension = extensionMatch ? extensionMatch[0] : "";
+  const base = extension ? cleaned.slice(0, -extension.length) : cleaned;
+  const truncatedBase = base.slice(0, 180 - extension.length);
+
+  return `${truncatedBase}${extension}` || `media-${Date.now()}`;
 }
 
 function safePathname(url) {

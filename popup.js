@@ -36,22 +36,31 @@ companionCheckButton.addEventListener("click", checkCompanion);
 const urlInput = document.querySelector("#urlInput");
 const analyzeButton = document.querySelector("#analyzeButton");
 
+async function analyzeUrl(url, statusMessage) {
+  if (!url || !url.startsWith("http")) return false;
+  setStatus(statusMessage);
+  try {
+    const response = await chrome.runtime.sendMessage({
+      type: "ANALYZE_URL",
+      url,
+      tabId: currentTab?.id
+    });
+    if (!response?.ok) {
+      setStatus(response?.error || "Could not analyze URL");
+      return false;
+    }
+    // MEDIA_UPDATED broadcast (fired once saveMedia persists the item) refreshes the list.
+    return true;
+  } catch (err) {
+    setStatus("Error analyzing URL");
+    return false;
+  }
+}
+
 async function analyzeInputUrl() {
   const url = urlInput.value.trim();
-  if (url && url.startsWith("http")) {
-    setStatus("Analyzing URL...");
-    try {
-      await chrome.runtime.sendMessage({
-        type: "ANALYZE_URL",
-        url: url,
-        tabId: currentTab?.id
-      });
-      await loadMedia(false);
-      urlInput.value = "";
-    } catch (err) {
-      setStatus("Error analyzing URL");
-    }
-  }
+  const success = await analyzeUrl(url, "Analyzing URL...");
+  if (success) urlInput.value = "";
 }
 
 analyzeButton.addEventListener("click", analyzeInputUrl);
@@ -68,20 +77,8 @@ document.addEventListener("dragover", (e) => {
 
 document.addEventListener("drop", async (e) => {
   e.preventDefault();
-  const data = e.dataTransfer.getData("text/plain");
-  if (data && data.startsWith("http")) {
-    setStatus("Analyzing dropped URL...");
-    try {
-      await chrome.runtime.sendMessage({
-        type: "ANALYZE_URL",
-        url: data,
-        tabId: currentTab?.id
-      });
-      await loadMedia(false); // Refresh list without re-scanning the page
-    } catch (err) {
-      setStatus("Error analyzing URL");
-    }
-  }
+  const data = e.dataTransfer.getData("text/plain").trim();
+  await analyzeUrl(data, "Analyzing dropped URL...");
 });
 
 async function init() {
@@ -140,7 +137,7 @@ async function clearMedia() {
 function render() {
   mediaList.textContent = "";
   itemUis.clear();
-  allDisplayItems = applyDisplayPrefs(buildDisplayItems(currentItems));
+  allDisplayItems = applyDisplayPrefs(buildDisplayItems(currentItems, viewMode));
   displayItems = viewMode === "best" ? compactDisplayItems(allDisplayItems) : allDisplayItems;
   emptyState.classList.toggle("visible", displayItems.length === 0);
   clearButton.disabled = displayItems.length === 0;
@@ -481,10 +478,12 @@ function createMediaItem(item) {
   formatSelect.append(new Option(formatLabel(item), "source"));
   const mp4Option = new Option("MP4", "mp4");
   const companionReady = companionState.installed && companionState.ffmpegAvailable;
-  mp4Option.disabled = (!canUseCompanion(item) || !companionReady) && formatLabel(item) !== "MP4";
+  const requiresCompanion = canUseCompanion(item);
+  const companionBlocked = requiresCompanion && !companionReady;
+  mp4Option.disabled = (!requiresCompanion || !companionReady) && formatLabel(item) !== "MP4";
   formatSelect.append(mp4Option);
-  formatSelect.value = ((canUseCompanion(item) && companionReady) || formatLabel(item) === "MP4") ? "mp4" : "source";
-  if (canUseCompanion(item) && !companionReady) {
+  formatSelect.value = ((requiresCompanion && companionReady) || formatLabel(item) === "MP4") ? "mp4" : "source";
+  if (companionBlocked) {
     formatSelect.title = "Install the companion app to enable MP4 conversion";
   }
 
@@ -495,11 +494,15 @@ function createMediaItem(item) {
   }
   qualitySelect.value = qualitySelect.options[0]?.value || "auto";
 
+  const willOutputMp4 = requiresCompanion ? companionReady : formatLabel(item) === "MP4";
   const button = document.createElement("button");
   button.className = "download-button";
   button.type = "button";
-  button.textContent = canUseCompanion(item) ? "⭳ Download MP4" : "⭳ Download";
-  button.disabled = item.kind === "segmentGroup" && item.segmentType !== "ts";
+  button.textContent = companionBlocked ? "Install companion app" : (willOutputMp4 ? "⭳ Download MP4" : "⭳ Download");
+  button.disabled = companionBlocked || (item.kind === "segmentGroup" && item.segmentType !== "ts");
+  if (companionBlocked) {
+    button.title = "This stream needs the companion app + FFmpeg to save as a playable file.";
+  }
 
   const menuButton = document.createElement("button");
   menuButton.className = "split-button";
@@ -577,14 +580,17 @@ function createMediaItem(item) {
   return row;
 }
 
-function buildDisplayItems(items) {
+function buildDisplayItems(items, mode = "best") {
   const groups = new Map();
   const normalItems = [];
-  const scopedItems = preferPrimaryItems(items);
+  const scopedItems = mode === "best" ? preferPrimaryItems(items) : items;
   const hiddenPlaylistUrls = findHiddenVariantPlaylists(scopedItems);
 
   for (const item of scopedItems) {
     if (hiddenPlaylistUrls.has(item.url)) continue;
+    // A resolved HLS master/index manifest never carries real media segments itself;
+    // its renditions already appear as their own detected items, so skip it here.
+    if (item.variants?.length) continue;
 
     const segment = getSegmentInfo(item.url, item.contentType);
     if (!segment) {
@@ -909,8 +915,10 @@ function metaPart(text) {
 function mediaKind(contentType = "", url = "") {
   const lowerType = contentType.toLowerCase();
   const lowerUrl = url.toLowerCase();
-  if (lowerType.startsWith("audio/")) return "audio";
+  // Check playlist markers first: some CDNs serve .m3u8 manifests with an
+  // audio/* content-type even when the playlist itself references video renditions.
   if (lowerType.includes("mpegurl") || lowerUrl.includes(".m3u8")) return "hls";
+  if (lowerType.startsWith("audio/")) return "audio";
   if (lowerType.includes("mp2t") || lowerUrl.includes(".ts")) return "hls segment";
   if (lowerType.includes("dash+xml") || lowerUrl.includes(".mpd")) return "dash";
   if (lowerType.includes("iso.segment") || lowerUrl.includes(".m4s")) return "dash segment";
@@ -1042,9 +1050,14 @@ function sanitizeFilename(filename) {
     .replace(/[\\/:*?"<>|]+/g, "_")
     .replace(/\.(m3u8|mpd|ts|m4s)(?=\.mp4$|$)/gi, "")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 60);
-  return cleaned || "video.mp4";
+    .trim();
+
+  const extensionMatch = cleaned.match(/\.([a-z0-9]+)$/i);
+  const extension = extensionMatch ? extensionMatch[0] : "";
+  const base = extension ? cleaned.slice(0, -extension.length) : cleaned;
+  const truncatedBase = base.slice(0, 60 - extension.length) || base.slice(0, 60);
+
+  return `${truncatedBase}${extension}` || "video.mp4";
 }
 
 function displayTitle(item) {
